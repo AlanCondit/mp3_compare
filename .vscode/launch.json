@@ -33,6 +33,15 @@
       "program": "${workspaceFolder}/compare_libraries_level3.py",
       "console": "integratedTerminal",
       "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Extract album",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/extract_album.py",
+      "args": ["100 Hits - Acoustic"],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
     }
   ]
 }
