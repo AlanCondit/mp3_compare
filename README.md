@@ -50,6 +50,20 @@ In VS Code you can also press Run on the **Analyse archive structure** launch co
 
 If Terminal says the archive folder does not exist, run `ls /Volumes` and then `ls "/Volumes/HD2/Archive"`. Use the folder names Finder shows, including the spaces in `Music 06 2023`.
 
+## Compare albums with the live library
+
+The live library on this Mac is:
+
+`/Users/AC/Music/Music/Media.localized/Music`
+
+```bash
+cd ~/vs_code_repos/mp3_compare
+source .venv/bin/activate
+python compare_libraries_level1.py
+```
+
+That compares albums in the archive with albums in the live library. It strips a leading `YYYY -` from album names, and it allows slight spelling differences. Each row has an `investigate` flag: `TRUE` when an album is missing from one library, the song counts differ, the spelling is only a close match, or the years differ. The workbook is written to `documents/compare-libraries-level1.xlsx`.
+
 ## Tests
 
 ```bash

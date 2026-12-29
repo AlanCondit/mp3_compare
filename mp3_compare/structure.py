@@ -105,7 +105,7 @@ def parse_year_album(name: str) -> tuple[str | None, str]:
     return match.group(1), match.group(2).strip()
 
 
-def analyze_archive(root: Path) -> StructureReport:
+def analyze_archive(root: Path, *, label: str = "archive") -> StructureReport:
     """Walk ``root``, read album names, and group tracks by album."""
 
     top_level_folders: list[str] = []
@@ -126,7 +126,7 @@ def analyze_archive(root: Path) -> StructureReport:
     def onerror(err: OSError) -> None:
         unreadable.append((Path(err.filename or root), err.strerror or str(err)))
 
-    print(f"archive: reading structure of {root}", file=sys.stderr, flush=True)
+    print(f"{label}: reading structure of {root}", file=sys.stderr, flush=True)
     seen_audio = 0
 
     for dirpath, dirnames, filenames in os.walk(root, onerror=onerror):
@@ -158,7 +158,7 @@ def analyze_archive(root: Path) -> StructureReport:
             else:
                 m4a_files += 1
             if seen_audio == 1 or seen_audio % 25 == 0:
-                print(f"archive: {seen_audio} — {name}", file=sys.stderr, flush=True)
+                print(f"{label}: {seen_audio} — {name}", file=sys.stderr, flush=True)
 
             parts = path.relative_to(root).parts
             layout = _layout_name(parts)
@@ -178,7 +178,7 @@ def analyze_archive(root: Path) -> StructureReport:
     other_named_albums = len(albums) - year_named_albums
 
     print(
-        f"archive: finished, {audio_files} audio files, {len(albums)} albums",
+        f"{label}: finished, {audio_files} audio files, {len(albums)} albums",
         file=sys.stderr,
         flush=True,
     )

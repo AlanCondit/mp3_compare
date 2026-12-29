@@ -1,0 +1,132 @@
+"""Level 1 album comparison: year prefix, spelling, song counts, investigate flag."""
+
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from openpyxl import load_workbook
+
+from mp3_compare.compare_libraries_level1 import (
+    compare_albums,
+    main,
+    normalize_album_title,
+)
+from mp3_compare.structure import analyze_archive
+from tests.mp3gen import write_tagged_mp3
+
+
+class NormalizeTests(unittest.TestCase):
+    def test_year_prefix_and_punctuation_are_ignored(self) -> None:
+        self.assertEqual(
+            normalize_album_title("2002 - The Eminem Show"),
+            normalize_album_title("The Eminem Show"),
+        )
+        self.assertEqual(
+            normalize_album_title("2004 - Get Up"),
+            normalize_album_title("Get-Up"),
+        )
+
+
+class CompareAlbumTests(unittest.TestCase):
+    def test_matching_album_and_song_count_is_not_flagged(self) -> None:
+        with TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "archive"
+            live = Path(tmp) / "live"
+            _album(archive, "Eminem", "2002 - The Eminem Show", ["01.mp3", "02.mp3"])
+            _album(live, "Eminem", "The Eminem Show", ["01.mp3", "02.mp3"])
+
+            rows = compare_albums(
+                analyze_archive(archive).albums,
+                analyze_archive(live, label="live").albums,
+            )
+
+        self.assertEqual(len(rows), 1)
+        self.assertFalse(rows[0].investigate)
+        self.assertEqual(rows[0].match_type, "exact")
+        self.assertEqual(rows[0].archive_songs, 2)
+        self.assertEqual(rows[0].live_songs, 2)
+
+    def test_song_count_difference_sets_investigate(self) -> None:
+        with TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "archive"
+            live = Path(tmp) / "live"
+            _album(archive, "Eminem", "2004 - Get Up", ["01.mp3", "02.mp3", "03.mp3"])
+            _album(live, "Eminem", "2004 - Get Up", ["01.mp3"])
+
+            rows = compare_albums(
+                analyze_archive(archive).albums,
+                analyze_archive(live, label="live").albums,
+            )
+
+        self.assertTrue(rows[0].investigate)
+        self.assertIn("song counts differ", rows[0].reason)
+        self.assertEqual(rows[0].song_count_difference, 2)
+
+    def test_slight_spelling_difference_is_matched_and_flagged(self) -> None:
+        with TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "archive"
+            live = Path(tmp) / "live"
+            _album(archive, "Radiohead", "OK Computer", ["Airbag.mp3"])
+            _album(live, "Radiohead", "OK Computor", ["Airbag.mp3"])
+
+            rows = compare_albums(
+                analyze_archive(archive).albums,
+                analyze_archive(live, label="live").albums,
+            )
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].match_type, "spelling")
+        self.assertTrue(rows[0].investigate)
+        self.assertIn("album spelling differs", rows[0].reason)
+
+    def test_archive_only_and_live_only_albums_are_flagged(self) -> None:
+        with TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "archive"
+            live = Path(tmp) / "live"
+            _album(archive, "Autechre", "LP5", ["Rae.mp3"])
+            _album(live, "Bjork", "Homogenic", ["Joga.mp3"])
+
+            rows = compare_albums(
+                analyze_archive(archive).albums,
+                analyze_archive(live, label="live").albums,
+            )
+
+        reasons = sorted(row.reason for row in rows)
+        self.assertEqual(
+            reasons,
+            [
+                "album is only in the archive",
+                "album is only in the live library",
+            ],
+        )
+        self.assertTrue(all(row.investigate for row in rows))
+
+    def test_writes_xlsx_with_investigate_column(self) -> None:
+        with TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "archive"
+            live = Path(tmp) / "live"
+            _album(archive, "Eminem", "2002 - The Eminem Show", ["01.mp3"])
+            _album(live, "Eminem", "The Eminem Show", ["01.mp3"])
+            xlsx_path = Path(tmp) / "documents" / "compare-libraries-level1.xlsx"
+
+            self.assertEqual(
+                main([str(archive), str(live), "--xlsx", str(xlsx_path)]),
+                0,
+            )
+            book = load_workbook(xlsx_path)
+
+        self.assertEqual(book.sheetnames, ["Summary", "Comparison", "Investigate"])
+        comparison = list(book["Comparison"].iter_rows(values_only=True))
+        self.assertEqual(comparison[0][0], "Investigate")
+        self.assertEqual(comparison[1][0], False)
+
+
+def _album(root: Path, artist: str, album: str, songs: list[str]) -> None:
+    for song in songs:
+        write_tagged_mp3(root / artist / album / song, artist=artist, album=album)
+
+
+if __name__ == "__main__":
+    unittest.main()
