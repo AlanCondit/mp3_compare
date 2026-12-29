@@ -62,7 +62,7 @@ source .venv/bin/activate
 python compare_libraries_level1.py
 ```
 
-That compares albums in the archive with albums in the live library. It strips a leading `YYYY -` from album names, and it allows slight spelling differences. Each row has an `investigate` flag: `TRUE` when an album is missing from one library, the song counts differ, the spelling is only a close match, or the years differ. The workbook is written to `documents/compare-libraries-level1.xlsx`.
+That compares albums in the archive with albums in the live library. It strips a leading `YYYY -` from album names, and it allows slight spelling differences. Guest credits reduced to the album owner are treated as the same artist, so archive credits such as `50 Cent Feat. Akon` match a live album whose tracks are all `50 Cent`. That reduction is noted on the row and does not set `investigate` to `TRUE`. Each row has an `investigate` flag: `TRUE` when an album is missing from one library, the song counts differ, the spelling is only a close match, or the years differ. The workbook is written to `documents/compare-libraries-level1.xlsx`.
 
 ## Find songs that may have been renamed
 

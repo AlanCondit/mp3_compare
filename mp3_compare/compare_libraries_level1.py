@@ -1,8 +1,10 @@
 """Compare archive and live libraries at album level.
 
 Albums are matched after stripping a leading ``YYYY -`` prefix.
-Slight spelling differences are allowed. Each output row has an
-``investigate`` flag. The workbook is written under ``documents``.
+Slight spelling differences are allowed. Guest credits reduced to
+the album owner, such as ``50 Cent Feat. Akon`` becoming ``50 Cent``,
+count as the same artist. Each output row has an ``investigate`` flag.
+The workbook is written under ``documents``.
 """
 
 from __future__ import annotations
@@ -30,6 +32,11 @@ DEFAULT_XLSX = Path("documents") / "compare-libraries-level1.xlsx"
 SPELLING_RATIO = 0.86
 
 _NON_ALNUM = re.compile(r"[^a-z0-9]+")
+# "50 Cent Feat. Akon", "50 Cent ft. Eminem", "50 Cent featuring Mary J. Blige".
+_FEAT_CREDIT = re.compile(
+    r"^(?P<owner>.+?)\s+(?:feat\.?|ft\.?|featuring)\s+\S",
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -40,6 +47,7 @@ class AlbumSide:
     key: str
     song_count: int
     artists: str
+    artist_names: list[str]
 
 
 @dataclass
@@ -70,6 +78,66 @@ def normalize_album_title(name: str) -> str:
     return _NON_ALNUM.sub(" ", folded).strip()
 
 
+def _clean_artist(name: str) -> str:
+    return " ".join(name.split()).casefold()
+
+
+def artist_credit_owner(credit: str) -> str:
+    """Return the album owner named at the start of a featured-artist credit."""
+
+    text = " ".join(credit.split())
+    match = _FEAT_CREDIT.match(text)
+    if match:
+        return match.group("owner").strip()
+    return text
+
+
+def album_owner(artists: list[str]) -> str | None:
+    """Return the one owner shared by every artist credit, if there is one.
+
+    ``50 Cent`` and ``50 Cent Feat. Akon`` share the owner ``50 Cent``.
+    A mix of unrelated artists has no single owner.
+    """
+
+    cleaned = [artist.strip() for artist in artists if artist.strip()]
+    if not cleaned:
+        return None
+    owners = {_clean_artist(artist_credit_owner(artist)) for artist in cleaned}
+    if len(owners) != 1:
+        return None
+    owner_key = next(iter(owners))
+    for artist in cleaned:
+        if _clean_artist(artist) == owner_key:
+            return artist
+    return artist_credit_owner(cleaned[0])
+
+
+def artists_reduced_to_owner(left: list[str], right: list[str]) -> bool:
+    """True when both sides belong to the same owner and the credits differ.
+
+    Reducing guest credits to the album owner, for example from
+    ``50 Cent Feat. Akon`` to ``50 Cent``, is treated as the same artist.
+    """
+
+    left_owner = album_owner(left)
+    right_owner = album_owner(right)
+    if not left_owner or not right_owner:
+        return False
+    if _clean_artist(left_owner) != _clean_artist(right_owner):
+        return False
+    left_set = {_clean_artist(artist) for artist in left if artist.strip()}
+    right_set = {_clean_artist(artist) for artist in right if artist.strip()}
+    return left_set != right_set
+
+
+def artists_equivalent(left: list[str], right: list[str]) -> bool:
+    left_set = {_clean_artist(artist) for artist in left if artist.strip()}
+    right_set = {_clean_artist(artist) for artist in right if artist.strip()}
+    if left_set == right_set:
+        return True
+    return artists_reduced_to_owner(left, right)
+
+
 def spelling_ratio(left: str, right: str) -> float:
     if not left and not right:
         return 1.0
@@ -89,6 +157,7 @@ def album_sides(albums: list[AlbumGroup]) -> list[AlbumSide]:
                 key=normalize_album_title(album.name),
                 song_count=len(album.tracks),
                 artists=", ".join(album.artists),
+                artist_names=list(album.artists),
             )
         )
     return sides
@@ -271,9 +340,9 @@ def _take_exact_match(
     if not candidates:
         return None
     chosen = candidates[0]
-    if len(candidates) > 1 and archive.artists:
+    if len(candidates) > 1 and archive.artist_names:
         for index in candidates:
-            if live_sides[index].artists.casefold() == archive.artists.casefold():
+            if artists_equivalent(archive.artist_names, live_sides[index].artist_names):
                 chosen = index
                 break
     used_live.add(chosen)
@@ -309,9 +378,20 @@ def _matched_row(
         reasons.append("song counts differ")
     if archive.year and live.year and archive.year != live.year:
         reasons.append("album years differ")
+    artist_note = ""
+    if artists_reduced_to_owner(archive.artist_names, live.artist_names):
+        artist_note = "artists reduced to album owner"
+    if reasons:
+        reason = "; ".join(reasons)
+        if artist_note:
+            reason = f"{reason}; {artist_note}"
+    elif artist_note:
+        reason = f"album and song count match; {artist_note}"
+    else:
+        reason = "album and song count match"
     return ComparisonRow(
         investigate=bool(reasons),
-        reason="; ".join(reasons) if reasons else "album and song count match",
+        reason=reason,
         match_type=match_type,
         archive_album=archive.name,
         live_album=live.name,

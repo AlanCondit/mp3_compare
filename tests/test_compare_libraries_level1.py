@@ -9,6 +9,8 @@ from tempfile import TemporaryDirectory
 from openpyxl import load_workbook
 
 from mp3_compare.compare_libraries_level1 import (
+    album_owner,
+    artists_reduced_to_owner,
     compare_albums,
     main,
     normalize_album_title,
@@ -27,6 +29,21 @@ class NormalizeTests(unittest.TestCase):
             normalize_album_title("2004 - Get Up"),
             normalize_album_title("Get-Up"),
         )
+
+    def test_featured_credits_reduce_to_the_album_owner(self) -> None:
+        archive_artists = [
+            "50 Cent",
+            "50 Cent Feat. Akon",
+            "50 Cent Feat. Eminem",
+            "50 Cent Feat. Justin Timberlake & Timbaland",
+            "50 Cent Feat. Mary J. Blige",
+            "50 Cent Feat. Robin Thicke",
+            "50 Cent Feat. Tony Yayo",
+            "50 Cent Feat. Young Buck & Nicole Scherzinger",
+        ]
+        self.assertEqual(album_owner(archive_artists), "50 Cent")
+        self.assertTrue(artists_reduced_to_owner(archive_artists, ["50 Cent"]))
+        self.assertFalse(artists_reduced_to_owner(archive_artists, ["Eminem"]))
 
 
 class CompareAlbumTests(unittest.TestCase):
@@ -47,6 +64,73 @@ class CompareAlbumTests(unittest.TestCase):
         self.assertEqual(rows[0].match_type, "exact")
         self.assertEqual(rows[0].archive_songs, 2)
         self.assertEqual(rows[0].live_songs, 2)
+
+    def test_guest_artists_reduced_to_album_owner_are_not_flagged(self) -> None:
+        with TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "archive"
+            live = Path(tmp) / "live"
+            write_tagged_mp3(
+                archive / "50 Cent" / "The Massacre" / "01.mp3",
+                artist="50 Cent",
+                album="The Massacre",
+            )
+            write_tagged_mp3(
+                archive / "50 Cent" / "The Massacre" / "02.mp3",
+                artist="50 Cent Feat. Olivia",
+                album="The Massacre",
+            )
+            write_tagged_mp3(
+                live / "50 Cent" / "The Massacre" / "01.mp3",
+                artist="50 Cent",
+                album="The Massacre",
+            )
+            write_tagged_mp3(
+                live / "50 Cent" / "The Massacre" / "02.mp3",
+                artist="50 Cent",
+                album="The Massacre",
+            )
+
+            rows = compare_albums(
+                analyze_archive(archive).albums,
+                analyze_archive(live, label="live").albums,
+            )
+
+        self.assertEqual(len(rows), 1)
+        self.assertFalse(rows[0].investigate)
+        self.assertEqual(rows[0].match_type, "exact")
+        self.assertIn("artists reduced to album owner", rows[0].reason)
+        self.assertIn("50 Cent Feat. Olivia", rows[0].archive_artists)
+        self.assertEqual(rows[0].live_artists, "50 Cent")
+
+    def test_same_album_name_prefers_the_reduced_album_owner(self) -> None:
+        with TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "archive"
+            live = Path(tmp) / "live"
+            write_tagged_mp3(
+                archive / "50 Cent" / "2004 - Greatest Hits" / "01.mp3",
+                artist="50 Cent Feat. Eminem",
+                album="2004 - Greatest Hits",
+            )
+            write_tagged_mp3(
+                live / "Eminem" / "Greatest Hits" / "01.mp3",
+                artist="Eminem",
+                album="Greatest Hits",
+            )
+            write_tagged_mp3(
+                live / "50 Cent" / "2004 - Greatest Hits" / "01.mp3",
+                artist="50 Cent",
+                album="2004 - Greatest Hits",
+            )
+
+            rows = compare_albums(
+                analyze_archive(archive).albums,
+                analyze_archive(live, label="live").albums,
+            )
+
+        matched = [row for row in rows if row.match_type == "exact"]
+        self.assertEqual(len(matched), 1)
+        self.assertEqual(matched[0].live_artists, "50 Cent")
+        self.assertFalse(matched[0].investigate)
 
     def test_song_count_difference_sets_investigate(self) -> None:
         with TemporaryDirectory() as tmp:
