@@ -15,6 +15,7 @@ from mp3_compare.compare_libraries_level1 import (
     main,
     normalize_album_title,
 )
+from mp3_compare.level1_accepted import ACCEPTED_ALBUMS, album_accepted
 from mp3_compare.structure import analyze_archive
 from tests.mp3gen import write_tagged_mp3
 
@@ -205,6 +206,34 @@ class CompareAlbumTests(unittest.TestCase):
         self.assertEqual(comparison[1][1], False)
         investigate = list(book["Investigate"].iter_rows(values_only=True))
         self.assertEqual(investigate[0][0], "User Accept")
+
+    def test_accepted_album_pair_is_marked_and_not_investigated(self) -> None:
+        with TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "archive"
+            live = Path(tmp) / "live"
+            _album(archive, "Led Zeppelin", "1969 - Led Zeppelin I", ["01.mp3"])
+            _album(live, "Led Zeppelin", "1969 - Led Zeppelin", ["01.mp3"])
+
+            rows = compare_albums(
+                analyze_archive(archive).albums,
+                analyze_archive(live, label="live").albums,
+            )
+
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(rows[0].user_accept)
+        self.assertFalse(rows[0].investigate)
+        self.assertIn("user accepted", rows[0].reason)
+
+    def test_review_batch_contains_the_accepted_pairs(self) -> None:
+        self.assertEqual(len(ACCEPTED_ALBUMS), 38)
+        self.assertTrue(album_accepted("#SELFIE - Single", ""))
+        self.assertTrue(
+            album_accepted(
+                "1966 - Parsley, Sage, Rosemary and Thyme [VINYL]",
+                "1966 - Parsley, Sage, Rosemary and Thyme",
+            )
+        )
+        self.assertFalse(album_accepted("1969 - Led Zeppelin I", "1969 - Led Zeppelin II"))
 
 
 def _album(root: Path, artist: str, album: str, songs: list[str]) -> None:

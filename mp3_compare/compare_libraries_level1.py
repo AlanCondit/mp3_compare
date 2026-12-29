@@ -21,6 +21,7 @@ from pathlib import Path
 from openpyxl import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
 
+from mp3_compare.level1_accepted import album_accepted
 from mp3_compare.structure import AlbumGroup, analyze_archive
 
 DEFAULT_ARCHIVE = Path(
@@ -66,6 +67,7 @@ class ComparisonRow:
     archive_artists: str
     live_artists: str
     spelling_ratio: float | None
+    user_accept: bool = False
 
 
 def normalize_album_title(name: str) -> str:
@@ -204,6 +206,9 @@ def compare_albums(
         ]
         live = live_sides[live_index]
         rows.append(_matched_row(archive, live, "spelling", ratio))
+
+    for row in rows:
+        _apply_user_accept(row)
 
     rows.sort(key=_row_sort_key)
     return rows
@@ -426,6 +431,17 @@ def _archive_only_row(archive: AlbumSide) -> ComparisonRow:
     )
 
 
+def _apply_user_accept(row: ComparisonRow) -> None:
+    """Clear investigate when this album pair was accepted in review."""
+
+    if not album_accepted(row.archive_album, row.live_album):
+        return
+    row.user_accept = True
+    row.investigate = False
+    if "user accepted" not in row.reason:
+        row.reason = f"{row.reason}; user accepted"
+
+
 def _row_sort_key(row: ComparisonRow) -> tuple[int, str, str]:
     name = row.archive_album or row.live_album
     return (0 if row.investigate else 1, name.casefold(), row.match_type)
@@ -436,6 +452,7 @@ def _write_summary(sheet: Worksheet, rows: list[ComparisonRow]) -> None:
     sheet.append(["Rows", len(rows)])
     sheet.append(["Investigate TRUE", sum(1 for row in rows if row.investigate)])
     sheet.append(["Investigate FALSE", sum(1 for row in rows if not row.investigate)])
+    sheet.append(["User accepted", sum(1 for row in rows if row.user_accept)])
     sheet.append(["Exact album matches", sum(1 for row in rows if row.match_type == "exact")])
     sheet.append(
         ["Spelling matches", sum(1 for row in rows if row.match_type == "spelling")]
@@ -467,7 +484,7 @@ def _write_comparison(sheet: Worksheet, rows: list[ComparisonRow]) -> None:
     for row in rows:
         sheet.append(
             [
-                "",
+                True if row.user_accept else "",
                 row.investigate,
                 row.reason,
                 row.match_type,
