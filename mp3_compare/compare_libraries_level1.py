@@ -448,6 +448,7 @@ def _write_summary(sheet: Worksheet, rows: list[ComparisonRow]) -> None:
 def _write_comparison(sheet: Worksheet, rows: list[ComparisonRow]) -> None:
     sheet.append(
         [
+            "User Accept",
             "Investigate",
             "Reason",
             "Match type",
@@ -466,6 +467,7 @@ def _write_comparison(sheet: Worksheet, rows: list[ComparisonRow]) -> None:
     for row in rows:
         sheet.append(
             [
+                "",
                 row.investigate,
                 row.reason,
                 row.match_type,
@@ -483,18 +485,19 @@ def _write_comparison(sheet: Worksheet, rows: list[ComparisonRow]) -> None:
         )
     widths = {
         "A": 14,
-        "B": 36,
-        "C": 14,
-        "D": 36,
+        "B": 14,
+        "C": 36,
+        "D": 14,
         "E": 36,
-        "F": 14,
-        "G": 12,
-        "H": 14,
-        "I": 12,
-        "J": 22,
-        "K": 28,
+        "F": 36,
+        "G": 14,
+        "H": 12,
+        "I": 14,
+        "J": 12,
+        "K": 22,
         "L": 28,
-        "M": 16,
+        "M": 28,
+        "N": 16,
     }
     for column, width in widths.items():
         sheet.column_dimensions[column].width = width

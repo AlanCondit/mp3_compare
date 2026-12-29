@@ -199,8 +199,12 @@ class CompareAlbumTests(unittest.TestCase):
 
         self.assertEqual(book.sheetnames, ["Summary", "Comparison", "Investigate"])
         comparison = list(book["Comparison"].iter_rows(values_only=True))
-        self.assertEqual(comparison[0][0], "Investigate")
-        self.assertEqual(comparison[1][0], False)
+        self.assertEqual(comparison[0][0], "User Accept")
+        self.assertEqual(comparison[0][1], "Investigate")
+        self.assertIsNone(comparison[1][0])
+        self.assertEqual(comparison[1][1], False)
+        investigate = list(book["Investigate"].iter_rows(values_only=True))
+        self.assertEqual(investigate[0][0], "User Accept")
 
 
 def _album(root: Path, artist: str, album: str, songs: list[str]) -> None:
