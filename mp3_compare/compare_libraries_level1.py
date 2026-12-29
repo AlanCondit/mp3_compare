@@ -1,5 +1,6 @@
-"""Compare archive and live libraries at album level.
+"""Compare archive albums with the live library.
 
+The comparison starts from the archive. Live-only albums are not listed.
 Albums are matched after stripping a leading ``YYYY -`` prefix.
 Slight spelling differences are allowed. Guest credits reduced to
 the album owner, such as ``50 Cent Feat. Akon`` becoming ``50 Cent``,
@@ -167,7 +168,10 @@ def compare_albums(
     archive_albums: list[AlbumGroup],
     live_albums: list[AlbumGroup],
 ) -> list[ComparisonRow]:
-    """Match albums and flag rows that need a closer look."""
+    """Match each archive album to the live library.
+
+    Albums that exist only in the live library are left out.
+    """
 
     archive_sides = album_sides(archive_albums)
     live_sides = album_sides(live_albums)
@@ -201,9 +205,6 @@ def compare_albums(
         live = live_sides[live_index]
         rows.append(_matched_row(archive, live, "spelling", ratio))
 
-    for index, live in remaining_live:
-        rows.append(_live_only_row(live))
-
     rows.sort(key=_row_sort_key)
     return rows
 
@@ -228,8 +229,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="compare_libraries_level1",
         description=(
-            "Compare archive and live libraries by album name and song count. "
-            "Strips YYYY - from album names and allows slight spelling differences."
+            "Compare archive albums with the live library by album name and song count. "
+            "Live-only albums are not listed. Strips YYYY - from album names and "
+            "allows slight spelling differences."
         ),
     )
     parser.add_argument(
@@ -424,24 +426,6 @@ def _archive_only_row(archive: AlbumSide) -> ComparisonRow:
     )
 
 
-def _live_only_row(live: AlbumSide) -> ComparisonRow:
-    return ComparisonRow(
-        investigate=True,
-        reason="album is only in the live library",
-        match_type="live only",
-        archive_album="",
-        live_album=live.name,
-        archive_year="",
-        live_year=live.year or "",
-        archive_songs=None,
-        live_songs=live.song_count,
-        song_count_difference=None,
-        archive_artists="",
-        live_artists=live.artists,
-        spelling_ratio=None,
-    )
-
-
 def _row_sort_key(row: ComparisonRow) -> tuple[int, str, str]:
     name = row.archive_album or row.live_album
     return (0 if row.investigate else 1, name.casefold(), row.match_type)
@@ -457,7 +441,6 @@ def _write_summary(sheet: Worksheet, rows: list[ComparisonRow]) -> None:
         ["Spelling matches", sum(1 for row in rows if row.match_type == "spelling")]
     )
     sheet.append(["Archive only", sum(1 for row in rows if row.match_type == "archive only")])
-    sheet.append(["Live only", sum(1 for row in rows if row.match_type == "live only")])
     sheet.column_dimensions["A"].width = 28
     sheet.column_dimensions["B"].width = 16
 

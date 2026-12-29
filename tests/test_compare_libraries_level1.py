@@ -127,10 +127,10 @@ class CompareAlbumTests(unittest.TestCase):
                 analyze_archive(live, label="live").albums,
             )
 
-        matched = [row for row in rows if row.match_type == "exact"]
-        self.assertEqual(len(matched), 1)
-        self.assertEqual(matched[0].live_artists, "50 Cent")
-        self.assertFalse(matched[0].investigate)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].match_type, "exact")
+        self.assertEqual(rows[0].live_artists, "50 Cent")
+        self.assertFalse(rows[0].investigate)
 
     def test_song_count_difference_sets_investigate(self) -> None:
         with TemporaryDirectory() as tmp:
@@ -165,7 +165,7 @@ class CompareAlbumTests(unittest.TestCase):
         self.assertTrue(rows[0].investigate)
         self.assertIn("album spelling differs", rows[0].reason)
 
-    def test_archive_only_and_live_only_albums_are_flagged(self) -> None:
+    def test_archive_only_album_is_flagged_and_live_only_album_is_omitted(self) -> None:
         with TemporaryDirectory() as tmp:
             archive = Path(tmp) / "archive"
             live = Path(tmp) / "live"
@@ -177,15 +177,11 @@ class CompareAlbumTests(unittest.TestCase):
                 analyze_archive(live, label="live").albums,
             )
 
-        reasons = sorted(row.reason for row in rows)
-        self.assertEqual(
-            reasons,
-            [
-                "album is only in the archive",
-                "album is only in the live library",
-            ],
-        )
-        self.assertTrue(all(row.investigate for row in rows))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].reason, "album is only in the archive")
+        self.assertTrue(rows[0].investigate)
+        self.assertEqual(rows[0].archive_album, "LP5")
+        self.assertEqual(rows[0].live_album, "")
 
     def test_writes_xlsx_with_investigate_column(self) -> None:
         with TemporaryDirectory() as tmp:
