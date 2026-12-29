@@ -4,7 +4,7 @@ This Python project compares an archive of an MP3 collection with the live libra
 
 The first command analyses the archive folder structure. Later commands will scan the live library and report the differences.
 
-Nothing is copied, deleted, or retagged. The archive folder is read only.
+The compare commands do not copy, delete, or retag music. The archive folder is read only. `extract_album.py` copies one archive album into `documents` so you can paste that folder into the live library.
 
 ## Open the project in VS Code
 
@@ -83,6 +83,18 @@ python compare_libraries_level3.py
 ```
 
 Level 3 is the reverse of level 2. It starts from each live song and looks for archive songs with the same duration. The same name cleaning is used. The workbook is written to `documents/compare-libraries-level3.xlsx`.
+
+## Copy one archive album into documents
+
+Use this for an album whose tracks sit under several artists, such as `100 Hits - Acoustic`.
+
+```bash
+cd ~/vs_code_repos/mp3_compare
+source .venv/bin/activate
+python extract_album.py "100 Hits - Acoustic"
+```
+
+That copies the archive tracks into `documents/100 Hits - Acoustic/`. Paste that folder into the live Music folder, then delete the copy from `documents`. The archive files are left unchanged. If two tracks have the same filename, the second name starts with the artist.
 
 ## Tests
 
