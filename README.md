@@ -34,9 +34,15 @@ source .venv/bin/activate
 python -m mp3_compare "/Volumes/HD2/Archive/Music 06 2023/Music/Media.localized/Music"
 ```
 
-This reads folder and file names only. It does not open MP3 headers, and it does not look at the live library yet.
+This groups the archive by album name. Album and artist names come from the file tags when those tags are present. If a tag is missing, the folder name is used. The report also counts the folder layout, because not every album is stored as `Artist / Album / track`.
 
-The usual layout is `Artist / Album / track.mp3`. The report counts that layout, and it lists audio files that sit somewhere else: loose files in the archive root, tracks directly under an artist folder, or extra nested folders such as `CD1`.
+The usual album name is `YYYY - Album Title`, for example `2004 - Get Up`. Guest tracks that were retagged to one artist, such as Eminem, stay in that album group. Albums that do not use the year prefix are still listed.
+
+Install the tag reader after pulling this version:
+
+```bash
+pip install -r requirements.txt
+```
 
 In VS Code you can also press Run on the **Analyse archive structure** launch configuration.
 
