@@ -1,8 +1,11 @@
-"""Compare archive and live libraries at album level.
+"""Compare archive albums with the live library.
 
+The comparison starts from the archive. Live-only albums are not listed.
 Albums are matched after stripping a leading ``YYYY -`` prefix.
-Slight spelling differences are allowed. Each output row has an
-``investigate`` flag. The workbook is written under ``documents``.
+Slight spelling differences are allowed. Guest credits reduced to
+the album owner, such as ``50 Cent Feat. Akon`` becoming ``50 Cent``,
+count as the same artist. Each output row has an ``investigate`` flag.
+The workbook is written under ``documents``.
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ from pathlib import Path
 from openpyxl import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
 
+from mp3_compare.level1_accepted import album_accepted
 from mp3_compare.structure import AlbumGroup, analyze_archive
 
 DEFAULT_ARCHIVE = Path(
@@ -30,6 +34,11 @@ DEFAULT_XLSX = Path("documents") / "compare-libraries-level1.xlsx"
 SPELLING_RATIO = 0.86
 
 _NON_ALNUM = re.compile(r"[^a-z0-9]+")
+# "50 Cent Feat. Akon", "50 Cent ft. Eminem", "50 Cent featuring Mary J. Blige".
+_FEAT_CREDIT = re.compile(
+    r"^(?P<owner>.+?)\s+(?:feat\.?|ft\.?|featuring)\s+\S",
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -40,6 +49,7 @@ class AlbumSide:
     key: str
     song_count: int
     artists: str
+    artist_names: list[str]
 
 
 @dataclass
@@ -57,6 +67,7 @@ class ComparisonRow:
     archive_artists: str
     live_artists: str
     spelling_ratio: float | None
+    user_accept: bool = False
 
 
 def normalize_album_title(name: str) -> str:
@@ -68,6 +79,66 @@ def normalize_album_title(name: str) -> str:
     folded = unicodedata.normalize("NFKC", title).casefold()
     folded = folded.replace("&", " and ")
     return _NON_ALNUM.sub(" ", folded).strip()
+
+
+def _clean_artist(name: str) -> str:
+    return " ".join(name.split()).casefold()
+
+
+def artist_credit_owner(credit: str) -> str:
+    """Return the album owner named at the start of a featured-artist credit."""
+
+    text = " ".join(credit.split())
+    match = _FEAT_CREDIT.match(text)
+    if match:
+        return match.group("owner").strip()
+    return text
+
+
+def album_owner(artists: list[str]) -> str | None:
+    """Return the one owner shared by every artist credit, if there is one.
+
+    ``50 Cent`` and ``50 Cent Feat. Akon`` share the owner ``50 Cent``.
+    A mix of unrelated artists has no single owner.
+    """
+
+    cleaned = [artist.strip() for artist in artists if artist.strip()]
+    if not cleaned:
+        return None
+    owners = {_clean_artist(artist_credit_owner(artist)) for artist in cleaned}
+    if len(owners) != 1:
+        return None
+    owner_key = next(iter(owners))
+    for artist in cleaned:
+        if _clean_artist(artist) == owner_key:
+            return artist
+    return artist_credit_owner(cleaned[0])
+
+
+def artists_reduced_to_owner(left: list[str], right: list[str]) -> bool:
+    """True when both sides belong to the same owner and the credits differ.
+
+    Reducing guest credits to the album owner, for example from
+    ``50 Cent Feat. Akon`` to ``50 Cent``, is treated as the same artist.
+    """
+
+    left_owner = album_owner(left)
+    right_owner = album_owner(right)
+    if not left_owner or not right_owner:
+        return False
+    if _clean_artist(left_owner) != _clean_artist(right_owner):
+        return False
+    left_set = {_clean_artist(artist) for artist in left if artist.strip()}
+    right_set = {_clean_artist(artist) for artist in right if artist.strip()}
+    return left_set != right_set
+
+
+def artists_equivalent(left: list[str], right: list[str]) -> bool:
+    left_set = {_clean_artist(artist) for artist in left if artist.strip()}
+    right_set = {_clean_artist(artist) for artist in right if artist.strip()}
+    if left_set == right_set:
+        return True
+    return artists_reduced_to_owner(left, right)
 
 
 def spelling_ratio(left: str, right: str) -> float:
@@ -89,6 +160,7 @@ def album_sides(albums: list[AlbumGroup]) -> list[AlbumSide]:
                 key=normalize_album_title(album.name),
                 song_count=len(album.tracks),
                 artists=", ".join(album.artists),
+                artist_names=list(album.artists),
             )
         )
     return sides
@@ -98,7 +170,10 @@ def compare_albums(
     archive_albums: list[AlbumGroup],
     live_albums: list[AlbumGroup],
 ) -> list[ComparisonRow]:
-    """Match albums and flag rows that need a closer look."""
+    """Match each archive album to the live library.
+
+    Albums that exist only in the live library are left out.
+    """
 
     archive_sides = album_sides(archive_albums)
     live_sides = album_sides(live_albums)
@@ -132,8 +207,8 @@ def compare_albums(
         live = live_sides[live_index]
         rows.append(_matched_row(archive, live, "spelling", ratio))
 
-    for index, live in remaining_live:
-        rows.append(_live_only_row(live))
+    for row in rows:
+        _apply_user_accept(row)
 
     rows.sort(key=_row_sort_key)
     return rows
@@ -159,8 +234,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="compare_libraries_level1",
         description=(
-            "Compare archive and live libraries by album name and song count. "
-            "Strips YYYY - from album names and allows slight spelling differences."
+            "Compare archive albums with the live library by album name and song count. "
+            "Live-only albums are not listed. Strips YYYY - from album names and "
+            "allows slight spelling differences."
         ),
     )
     parser.add_argument(
@@ -271,9 +347,9 @@ def _take_exact_match(
     if not candidates:
         return None
     chosen = candidates[0]
-    if len(candidates) > 1 and archive.artists:
+    if len(candidates) > 1 and archive.artist_names:
         for index in candidates:
-            if live_sides[index].artists.casefold() == archive.artists.casefold():
+            if artists_equivalent(archive.artist_names, live_sides[index].artist_names):
                 chosen = index
                 break
     used_live.add(chosen)
@@ -309,9 +385,20 @@ def _matched_row(
         reasons.append("song counts differ")
     if archive.year and live.year and archive.year != live.year:
         reasons.append("album years differ")
+    artist_note = ""
+    if artists_reduced_to_owner(archive.artist_names, live.artist_names):
+        artist_note = "artists reduced to album owner"
+    if reasons:
+        reason = "; ".join(reasons)
+        if artist_note:
+            reason = f"{reason}; {artist_note}"
+    elif artist_note:
+        reason = f"album and song count match; {artist_note}"
+    else:
+        reason = "album and song count match"
     return ComparisonRow(
         investigate=bool(reasons),
-        reason="; ".join(reasons) if reasons else "album and song count match",
+        reason=reason,
         match_type=match_type,
         archive_album=archive.name,
         live_album=live.name,
@@ -344,22 +431,15 @@ def _archive_only_row(archive: AlbumSide) -> ComparisonRow:
     )
 
 
-def _live_only_row(live: AlbumSide) -> ComparisonRow:
-    return ComparisonRow(
-        investigate=True,
-        reason="album is only in the live library",
-        match_type="live only",
-        archive_album="",
-        live_album=live.name,
-        archive_year="",
-        live_year=live.year or "",
-        archive_songs=None,
-        live_songs=live.song_count,
-        song_count_difference=None,
-        archive_artists="",
-        live_artists=live.artists,
-        spelling_ratio=None,
-    )
+def _apply_user_accept(row: ComparisonRow) -> None:
+    """Clear investigate when this album pair was accepted in review."""
+
+    if not album_accepted(row.archive_album, row.live_album):
+        return
+    row.user_accept = True
+    row.investigate = False
+    if "user accepted" not in row.reason:
+        row.reason = f"{row.reason}; user accepted"
 
 
 def _row_sort_key(row: ComparisonRow) -> tuple[int, str, str]:
@@ -372,12 +452,12 @@ def _write_summary(sheet: Worksheet, rows: list[ComparisonRow]) -> None:
     sheet.append(["Rows", len(rows)])
     sheet.append(["Investigate TRUE", sum(1 for row in rows if row.investigate)])
     sheet.append(["Investigate FALSE", sum(1 for row in rows if not row.investigate)])
+    sheet.append(["User accepted", sum(1 for row in rows if row.user_accept)])
     sheet.append(["Exact album matches", sum(1 for row in rows if row.match_type == "exact")])
     sheet.append(
         ["Spelling matches", sum(1 for row in rows if row.match_type == "spelling")]
     )
     sheet.append(["Archive only", sum(1 for row in rows if row.match_type == "archive only")])
-    sheet.append(["Live only", sum(1 for row in rows if row.match_type == "live only")])
     sheet.column_dimensions["A"].width = 28
     sheet.column_dimensions["B"].width = 16
 
@@ -385,6 +465,7 @@ def _write_summary(sheet: Worksheet, rows: list[ComparisonRow]) -> None:
 def _write_comparison(sheet: Worksheet, rows: list[ComparisonRow]) -> None:
     sheet.append(
         [
+            "User Accept",
             "Investigate",
             "Reason",
             "Match type",
@@ -403,6 +484,7 @@ def _write_comparison(sheet: Worksheet, rows: list[ComparisonRow]) -> None:
     for row in rows:
         sheet.append(
             [
+                True if row.user_accept else "",
                 row.investigate,
                 row.reason,
                 row.match_type,
@@ -420,18 +502,19 @@ def _write_comparison(sheet: Worksheet, rows: list[ComparisonRow]) -> None:
         )
     widths = {
         "A": 14,
-        "B": 36,
-        "C": 14,
-        "D": 36,
+        "B": 14,
+        "C": 36,
+        "D": 14,
         "E": 36,
-        "F": 14,
-        "G": 12,
-        "H": 14,
-        "I": 12,
-        "J": 22,
-        "K": 28,
+        "F": 36,
+        "G": 14,
+        "H": 12,
+        "I": 14,
+        "J": 12,
+        "K": 22,
         "L": 28,
-        "M": 16,
+        "M": 28,
+        "N": 16,
     }
     for column, width in widths.items():
         sheet.column_dimensions[column].width = width
