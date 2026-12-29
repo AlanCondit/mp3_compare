@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from mutagen.id3 import TALB, TPE1
+from mutagen.id3 import TALB, TIT2, TPE1
 from mutagen.mp3 import MP3
 
 SAMPLE_RATE = 44100
@@ -16,6 +16,7 @@ def write_tagged_mp3(
     *,
     artist: str | None = None,
     album: str | None = None,
+    title: str | None = None,
     bitrate_kbps: int = 128,
     frames: int = 8,
 ) -> Path:
@@ -24,7 +25,7 @@ def write_tagged_mp3(
     frame = header + (b"\x00" * (frame_length - 4))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(frame * frames)
-    if artist is not None or album is not None:
+    if artist is not None or album is not None or title is not None:
         audio = MP3(path)
         if audio.tags is None:
             audio.add_tags()
@@ -32,5 +33,7 @@ def write_tagged_mp3(
             audio.tags.add(TPE1(encoding=3, text=artist))
         if album is not None:
             audio.tags.add(TALB(encoding=3, text=album))
+        if title is not None:
+            audio.tags.add(TIT2(encoding=3, text=title))
         audio.save()
     return path

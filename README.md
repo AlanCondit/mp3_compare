@@ -64,6 +64,16 @@ python compare_libraries_level1.py
 
 That compares albums in the archive with albums in the live library. It strips a leading `YYYY -` from album names, and it allows slight spelling differences. Each row has an `investigate` flag: `TRUE` when an album is missing from one library, the song counts differ, the spelling is only a close match, or the years differ. The workbook is written to `documents/compare-libraries-level1.xlsx`.
 
+## Find songs that may have been renamed
+
+```bash
+cd ~/vs_code_repos/mp3_compare
+source .venv/bin/activate
+python compare_libraries_level2.py
+```
+
+That looks for songs with the same duration, to the millisecond, whose filename or title is different in the live library. Each row has `investigate` set to `TRUE`. The workbook is written to `documents/compare-libraries-level2.xlsx`.
+
 ## Tests
 
 ```bash

@@ -20,10 +20,10 @@ def artist_and_album(path: Path) -> tuple[str, str]:
         return "", ""
     if audio is None:
         return "", ""
-    return _first_text(audio, "artist"), _first_text(audio, "album")
+    return first_text(audio, "artist"), first_text(audio, "album")
 
 
-def _first_text(audio, key: str) -> str:
+def first_text(audio, key: str) -> str:
     values = audio.get(key) or []
     parts = [str(value).strip() for value in values if str(value).strip()]
     return ", ".join(parts)
