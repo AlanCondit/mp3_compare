@@ -25,6 +25,14 @@
       "program": "${workspaceFolder}/compare_libraries_level2.py",
       "console": "integratedTerminal",
       "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Compare libraries level 3",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/compare_libraries_level3.py",
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
     }
   ]
 }

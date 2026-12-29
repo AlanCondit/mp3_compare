@@ -74,6 +74,16 @@ python compare_libraries_level2.py
 
 That looks for songs with the same duration, to the millisecond, whose names still differ after cleaning. Track numbers such as `14` and `1-14`, spaces, apostrophes, underscores, and commas are ignored, so `I'm` matches `I_m`. Close spelling and phonetic matches also count as the same name. If one cleaned title is the start of the other, and the longer name only has extra letters, the row is kept with `investigate` set to `FALSE`. `investigate` is `TRUE` when the names still differ and the artist matches. The workbook is written to `documents/compare-libraries-level2.xlsx`.
 
+## Compare live songs back to the archive
+
+```bash
+cd ~/vs_code_repos/mp3_compare
+source .venv/bin/activate
+python compare_libraries_level3.py
+```
+
+Level 3 is the reverse of level 2. It starts from each live song and looks for archive songs with the same duration. The same name cleaning is used. The workbook is written to `documents/compare-libraries-level3.xlsx`.
+
 ## Tests
 
 ```bash
