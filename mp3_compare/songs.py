@@ -32,11 +32,12 @@ class Song:
         return f"{self.duration:.3f}"
 
     @property
-    def name_key(self) -> str:
-        """Filename and title, casefolded, used to decide if names differ."""
+    def display_name(self) -> str:
+        """Title tag if present, otherwise the filename stem."""
 
-        title = self.title or Path(self.filename).stem
-        return f"{Path(self.filename).stem.casefold()}|{title.casefold()}"
+        from mp3_compare.names import song_display_name
+
+        return song_display_name(self.title, self.filename)
 
 
 def scan_songs(root: Path, *, label: str) -> tuple[list[Song], list[tuple[Path, str]]]:

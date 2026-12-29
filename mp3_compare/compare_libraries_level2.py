@@ -1,8 +1,8 @@
 """Find songs with the same duration but different names.
 
-This is meant to catch tracks that another program may have renamed.
-A row is written when an archive song and a live song share an exact
-duration, to the millisecond, and the filename or title differs.
+Track-number prefixes, punctuation, and small spelling differences are
+ignored. A row is written only when duration matches and the cleaned
+song names still differ.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from openpyxl import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
 
 from mp3_compare.compare_libraries_level1 import DEFAULT_ARCHIVE, DEFAULT_LIVE
+from mp3_compare.names import artists_match, names_match, normalize_name
 from mp3_compare.songs import Song, scan_songs
 
 DEFAULT_XLSX = Path("documents") / "compare-libraries-level2.xlsx"
@@ -31,6 +32,8 @@ class RenameRow:
     live_filename: str
     archive_title: str
     live_title: str
+    archive_clean_name: str
+    live_clean_name: str
     archive_artist: str
     live_artist: str
     archive_album: str
@@ -41,7 +44,7 @@ class RenameRow:
 
 
 def find_renamed_songs(archive_songs: list[Song], live_songs: list[Song]) -> list[RenameRow]:
-    """Pair songs with the same duration whose names are different."""
+    """Pair songs with the same duration whose cleaned names still differ."""
 
     live_by_duration: dict[str, list[Song]] = defaultdict(list)
     for song in live_songs:
@@ -50,18 +53,23 @@ def find_renamed_songs(archive_songs: list[Song], live_songs: list[Song]) -> lis
     rows: list[RenameRow] = []
     for archive in archive_songs:
         matches = live_by_duration.get(archive.duration_key, [])
+        if not matches:
+            continue
+        if any(_same_song_name(archive, live) for live in matches):
+            continue
         for live in matches:
-            if archive.name_key == live.name_key:
-                continue
+            artist_ok = artists_match(archive.artist, live.artist)
             rows.append(
                 RenameRow(
-                    investigate=True,
-                    reason=_reason(archive, live, len(matches)),
+                    investigate=artist_ok,
+                    reason=_reason(archive, live, len(matches), artist_ok),
                     duration=archive.duration_key,
                     archive_filename=archive.filename,
                     live_filename=live.filename,
                     archive_title=archive.title,
                     live_title=live.title,
+                    archive_clean_name=normalize_name(archive.display_name),
+                    live_clean_name=normalize_name(live.display_name),
                     archive_artist=archive.artist,
                     live_artist=live.artist,
                     archive_album=archive.album,
@@ -74,6 +82,7 @@ def find_renamed_songs(archive_songs: list[Song], live_songs: list[Song]) -> lis
 
     rows.sort(
         key=lambda row: (
+            0 if row.investigate else 1,
             row.duration,
             row.archive_filename.casefold(),
             row.live_filename.casefold(),
@@ -91,6 +100,9 @@ def write_rename_xlsx(path: Path, rows: list[RenameRow]) -> None:
     renamed = book.create_sheet("Renamed")
     _write_rows(renamed, rows)
 
+    investigate = book.create_sheet("Investigate")
+    _write_rows(investigate, [row for row in rows if row.investigate])
+
     path.parent.mkdir(parents=True, exist_ok=True)
     book.save(path)
 
@@ -100,7 +112,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         prog="compare_libraries_level2",
         description=(
             "Find songs with the same duration but different names. "
-            "Used to spot tracks that may have been renamed by mistake."
+            "Ignores track numbers, punctuation, and small spelling differences."
         ),
     )
     parser.add_argument(
@@ -155,9 +167,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: could not write {xlsx_path}: {exc}", file=sys.stderr)
         return 2
 
+    flagged = sum(1 for row in rows if row.investigate)
     print(f"compare: wrote {xlsx_path}", file=sys.stderr, flush=True)
     print(
-        f"Possible renamed songs: {len(rows)}. "
+        f"Possible renamed songs: {len(rows)}. Investigate: {flagged}. "
         f"Unreadable archive/live: {len(archive_bad)}/{len(live_bad)}.",
         file=sys.stderr,
     )
@@ -170,27 +183,33 @@ def render_renames(rows: list[RenameRow]) -> str:
         "Level 2 renamed-song comparison",
         "",
         f"Rows: {len(rows)}",
+        f"Investigate: {sum(1 for row in rows if row.investigate)}",
         "",
     ]
     for row in rows:
+        flag = "TRUE" if row.investigate else "FALSE"
         lines.append(
-            f"TRUE  {row.duration}s  {row.archive_filename}  ->  {row.live_filename}  "
+            f"{flag}  {row.duration}s  {row.archive_filename}  ->  {row.live_filename}  "
             f"{row.reason}"
         )
     lines.append("")
     return "\n".join(lines)
 
 
-def _reason(archive: Song, live: Song, match_count: int) -> str:
-    parts: list[str] = []
-    if Path(archive.filename).stem.casefold() != Path(live.filename).stem.casefold():
-        parts.append("filename differs")
-    archive_title = archive.title or Path(archive.filename).stem
-    live_title = live.title or Path(live.filename).stem
-    if archive_title.casefold() != live_title.casefold():
-        parts.append("title differs")
+def _same_song_name(archive: Song, live: Song) -> bool:
+    matched, _rule = names_match(archive.display_name, live.display_name)
+    return matched
+
+
+def _reason(archive: Song, live: Song, match_count: int, artist_ok: bool) -> str:
+    parts = ["cleaned names differ"]
+    if not artist_ok:
+        parts.append("artist also differs")
     if match_count > 1:
         parts.append(f"{match_count} live songs share this duration")
+    parts.append(
+        f"{normalize_name(archive.display_name)} / {normalize_name(live.display_name)}"
+    )
     return "; ".join(parts)
 
 
@@ -212,6 +231,7 @@ def _write_summary(sheet: Worksheet, rows: list[RenameRow]) -> None:
     sheet.append(["Item", "Value"])
     sheet.append(["Possible renamed songs", len(rows)])
     sheet.append(["Investigate TRUE", sum(1 for row in rows if row.investigate)])
+    sheet.append(["Investigate FALSE", sum(1 for row in rows if not row.investigate)])
     sheet.column_dimensions["A"].width = 28
     sheet.column_dimensions["B"].width = 16
 
@@ -226,6 +246,8 @@ def _write_rows(sheet: Worksheet, rows: list[RenameRow]) -> None:
             "Live filename",
             "Archive title",
             "Live title",
+            "Archive cleaned name",
+            "Live cleaned name",
             "Archive artist",
             "Live artist",
             "Archive album",
@@ -245,6 +267,8 @@ def _write_rows(sheet: Worksheet, rows: list[RenameRow]) -> None:
                 row.live_filename,
                 row.archive_title,
                 row.live_title,
+                row.archive_clean_name,
+                row.live_clean_name,
                 row.archive_artist,
                 row.live_artist,
                 row.archive_album,
@@ -256,19 +280,21 @@ def _write_rows(sheet: Worksheet, rows: list[RenameRow]) -> None:
         )
     widths = {
         "A": 14,
-        "B": 42,
+        "B": 48,
         "C": 12,
         "D": 32,
         "E": 32,
         "F": 28,
         "G": 28,
-        "H": 22,
-        "I": 22,
-        "J": 28,
-        "K": 28,
+        "H": 28,
+        "I": 28,
+        "J": 22,
+        "K": 22,
         "L": 28,
-        "M": 70,
-        "N": 70,
+        "M": 28,
+        "N": 28,
+        "O": 70,
+        "P": 70,
     }
     for column, width in widths.items():
         sheet.column_dimensions[column].width = width

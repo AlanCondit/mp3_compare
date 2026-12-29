@@ -72,7 +72,7 @@ source .venv/bin/activate
 python compare_libraries_level2.py
 ```
 
-That looks for songs with the same duration, to the millisecond, whose filename or title is different in the live library. Each row has `investigate` set to `TRUE`. The workbook is written to `documents/compare-libraries-level2.xlsx`.
+That looks for songs with the same duration, to the millisecond, whose names still differ after cleaning. Track numbers such as `14` and `1-14`, spaces, apostrophes, and commas are ignored. Close spelling and phonetic matches also count as the same name. `investigate` is `TRUE` when the artist still matches. The workbook is written to `documents/compare-libraries-level2.xlsx`.
 
 ## Tests
 

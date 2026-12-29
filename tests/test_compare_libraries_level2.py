@@ -62,8 +62,7 @@ class RenameCompareTests(unittest.TestCase):
         self.assertTrue(rows[0].investigate)
         self.assertEqual(rows[0].archive_filename, "Without Me.mp3")
         self.assertEqual(rows[0].live_filename, "Track 01.mp3")
-        self.assertIn("filename differs", rows[0].reason)
-        self.assertIn("title differs", rows[0].reason)
+        self.assertIn("cleaned names differ", rows[0].reason)
 
     def test_different_duration_is_not_listed(self) -> None:
         with TemporaryDirectory() as tmp:
@@ -104,12 +103,35 @@ class RenameCompareTests(unittest.TestCase):
             self.assertEqual(main([str(archive), str(live), "--xlsx", str(xlsx_path)]), 0)
             book = load_workbook(xlsx_path)
 
-        self.assertEqual(book.sheetnames, ["Summary", "Renamed"])
+        self.assertEqual(book.sheetnames, ["Summary", "Renamed", "Investigate"])
         renamed = list(book["Renamed"].iter_rows(values_only=True))
         self.assertEqual(renamed[0][0], "Investigate")
         self.assertEqual(renamed[1][0], True)
         self.assertEqual(renamed[1][3], "Without Me.mp3")
         self.assertEqual(renamed[1][4], "Renamed.mp3")
+
+    def test_track_prefix_difference_is_not_a_rename(self) -> None:
+        with TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "archive"
+            live = Path(tmp) / "live"
+            write_tagged_mp3(
+                archive / "SCI" / "14 Living Alone.mp3",
+                artist="The String Cheese Incident",
+                title="Living Alone",
+                frames=12,
+            )
+            write_tagged_mp3(
+                live / "SCI" / "1-14 Living Alone.mp3",
+                artist="The String Cheese Incident",
+                title="Living Alone",
+                frames=12,
+            )
+            rows = find_renamed_songs(
+                scan_songs(archive, label="archive")[0],
+                scan_songs(live, label="live")[0],
+            )
+
+        self.assertEqual(rows, [])
 
 
 if __name__ == "__main__":
