@@ -2,5 +2,5 @@
 
 The first command analyses the archive folder structure:
 
-    python -m mp3_compare "/Volumes/HD/Music"
+    python -m mp3_compare "/Volumes/HD2/Archive/Music 06 2023/Music/Media.localized/Music"
 """

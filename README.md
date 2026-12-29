@@ -24,12 +24,14 @@ pip install -r requirements.txt
 
 ## Analyse the archive structure
 
-Plug in the archive disk. On a Mac the archive folder is `/Volumes/HD/Music`.
+Plug in the archive disk. On this Mac the archive folder is:
+
+`/Volumes/HD2/Archive/Music 06 2023/Music/Media.localized/Music`
 
 ```bash
-cd /path/to/mp3_compare
+cd ~/vs_code_repos/mp3_compare
 source .venv/bin/activate
-python -m mp3_compare "/Volumes/HD/Music"
+python -m mp3_compare "/Volumes/HD2/Archive/Music 06 2023/Music/Media.localized/Music"
 ```
 
 This reads folder and file names only. It does not open MP3 headers, and it does not look at the live library yet.
@@ -38,7 +40,7 @@ The usual layout is `Artist / Album / track.mp3`. The report counts that layout,
 
 In VS Code you can also press Run on the **Analyse archive structure** launch configuration.
 
-If Terminal says the archive folder does not exist, run `ls /Volumes` and use the name Finder shows for that drive, still ending in `/Music`.
+If Terminal says the archive folder does not exist, run `ls /Volumes` and then `ls "/Volumes/HD2/Archive"`. Use the folder names Finder shows, including the spaces in `Music 06 2023`.
 
 ## Tests
 
