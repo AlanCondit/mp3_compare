@@ -16,6 +16,8 @@ class NameNormalizeTests(unittest.TestCase):
     def test_punctuation_and_case_are_ignored(self) -> None:
         self.assertEqual(normalize_name("Living Alone"), normalize_name("living, alone"))
         self.assertEqual(normalize_name("Don't Stop"), normalize_name("Dont Stop"))
+        self.assertEqual(normalize_name("I'm On Fire"), normalize_name("I_m on Fire"))
+        self.assertEqual(normalize_name("I'll Slip Away"), normalize_name("I_ll Slip Away"))
         self.assertEqual(normalize_name("Rock & Roll"), normalize_name("Rock and Roll"))
 
     def test_living_alone_filenames_count_as_the_same_song(self) -> None:
@@ -34,6 +36,17 @@ class NameNormalizeTests(unittest.TestCase):
         matched, rule = names_match("Without Me", "Track 01")
         self.assertFalse(matched)
         self.assertEqual(rule, "names differ")
+
+    def test_extra_trailing_words_count_as_the_same_start(self) -> None:
+        matched, rule = names_match(
+            'I\'m On Fire (From The "Fifty Shades of Grey" Soundtrack)',
+            "I'm on Fire",
+        )
+        self.assertTrue(matched)
+        self.assertEqual(rule, "one name starts with the other")
+        matched, rule = names_match("I'll Slip Away (Bonus Track)", "I'll Slip Away")
+        self.assertTrue(matched)
+        self.assertEqual(rule, "one name starts with the other")
 
 
 if __name__ == "__main__":

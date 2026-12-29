@@ -72,7 +72,7 @@ source .venv/bin/activate
 python compare_libraries_level2.py
 ```
 
-That looks for songs with the same duration, to the millisecond, whose names still differ after cleaning. Track numbers such as `14` and `1-14`, spaces, apostrophes, and commas are ignored. Close spelling and phonetic matches also count as the same name. `investigate` is `TRUE` when the artist still matches. The workbook is written to `documents/compare-libraries-level2.xlsx`.
+That looks for songs with the same duration, to the millisecond, whose names still differ after cleaning. Track numbers such as `14` and `1-14`, spaces, apostrophes, underscores, and commas are ignored, so `I'm` matches `I_m`. Close spelling and phonetic matches also count as the same name. If one cleaned title is the start of the other, and the longer name only has extra letters, the row is kept with `investigate` set to `FALSE`. `investigate` is `TRUE` when the names still differ and the artist matches. The workbook is written to `documents/compare-libraries-level2.xlsx`.
 
 ## Tests
 

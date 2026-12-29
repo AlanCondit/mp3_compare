@@ -13,6 +13,7 @@ from pathlib import Path
 
 SPELLING_RATIO = 0.86
 PHONETIC_SPELLING_RATIO = 0.72
+PREFIX_MIN_LENGTH = 4
 
 # "01 - Title", "01. Title", "14 Living Alone", "1-14 Living Alone".
 _TRACK_PREFIX = re.compile(
@@ -25,7 +26,8 @@ _TRACK_PREFIX = re.compile(
     r"|(?:\d{1,2}|0\d{2})\s+"
     r")"
 )
-_APOSTROPHES = dict.fromkeys(map(ord, "'’‘`´"), None)
+# Apostrophes and the underscore that often replaces them, as in I'm / I_m.
+_APOSTROPHES = dict.fromkeys(map(ord, "'’‘`´_"), None)
 _NON_ALNUM = re.compile(r"[^a-z0-9]+")
 
 
@@ -77,7 +79,18 @@ def names_match(left: str, right: str) -> tuple[bool, str]:
         and ratio >= PHONETIC_SPELLING_RATIO
     ):
         return True, "phonetic names match"
+    if _one_starts_with_the_other(left_key, right_key):
+        return True, "one name starts with the other"
     return False, "names differ"
+
+
+def _one_starts_with_the_other(left: str, right: str) -> bool:
+    """True when the shorter cleaned name is the start of the longer one."""
+
+    if not left or not right or left == right:
+        return False
+    shorter, longer = (left, right) if len(left) <= len(right) else (right, left)
+    return len(shorter) >= PREFIX_MIN_LENGTH and longer.startswith(shorter)
 
 
 def artists_match(left: str, right: str) -> bool:

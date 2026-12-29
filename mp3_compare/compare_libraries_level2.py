@@ -58,11 +58,13 @@ def find_renamed_songs(archive_songs: list[Song], live_songs: list[Song]) -> lis
         if any(_same_song_name(archive, live) for live in matches):
             continue
         for live in matches:
+            _matched, rule = names_match(archive.display_name, live.display_name)
+            prefix_match = rule == "one name starts with the other"
             artist_ok = artists_match(archive.artist, live.artist)
             rows.append(
                 RenameRow(
-                    investigate=artist_ok,
-                    reason=_reason(archive, live, len(matches), artist_ok),
+                    investigate=artist_ok and not prefix_match,
+                    reason=_reason(archive, live, len(matches), artist_ok, rule),
                     duration=archive.duration_key,
                     archive_filename=archive.filename,
                     live_filename=live.filename,
@@ -197,12 +199,18 @@ def render_renames(rows: list[RenameRow]) -> str:
 
 
 def _same_song_name(archive: Song, live: Song) -> bool:
-    matched, _rule = names_match(archive.display_name, live.display_name)
-    return matched
+    matched, rule = names_match(archive.display_name, live.display_name)
+    return matched and rule != "one name starts with the other"
 
 
-def _reason(archive: Song, live: Song, match_count: int, artist_ok: bool) -> str:
-    parts = ["cleaned names differ"]
+def _reason(
+    archive: Song,
+    live: Song,
+    match_count: int,
+    artist_ok: bool,
+    rule: str,
+) -> str:
+    parts = [rule]
     if not artist_ok:
         parts.append("artist also differs")
     if match_count > 1:

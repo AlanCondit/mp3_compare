@@ -62,7 +62,7 @@ class RenameCompareTests(unittest.TestCase):
         self.assertTrue(rows[0].investigate)
         self.assertEqual(rows[0].archive_filename, "Without Me.mp3")
         self.assertEqual(rows[0].live_filename, "Track 01.mp3")
-        self.assertIn("cleaned names differ", rows[0].reason)
+        self.assertIn("names differ", rows[0].reason)
 
     def test_different_duration_is_not_listed(self) -> None:
         with TemporaryDirectory() as tmp:
@@ -132,6 +132,31 @@ class RenameCompareTests(unittest.TestCase):
             )
 
         self.assertEqual(rows, [])
+
+    def test_extra_title_words_are_listed_with_investigate_false(self) -> None:
+        with TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "archive"
+            live = Path(tmp) / "live"
+            write_tagged_mp3(
+                archive / "Avett" / "13 I'll Slip Away (Bonus Track).mp3",
+                artist="The Avett Brothers",
+                title="I'll Slip Away (Bonus Track)",
+                frames=12,
+            )
+            write_tagged_mp3(
+                live / "Avett" / "13 I_ll Slip Away.mp3",
+                artist="Avett Brothers",
+                title="I'll Slip Away",
+                frames=12,
+            )
+            rows = find_renamed_songs(
+                scan_songs(archive, label="archive")[0],
+                scan_songs(live, label="live")[0],
+            )
+
+        self.assertEqual(len(rows), 1)
+        self.assertFalse(rows[0].investigate)
+        self.assertIn("one name starts with the other", rows[0].reason)
 
 
 if __name__ == "__main__":
