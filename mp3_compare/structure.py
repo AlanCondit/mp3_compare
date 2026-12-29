@@ -1,34 +1,68 @@
-"""Describe the folder layout of an archived MP3 library.
+"""Analyse the archive MP3 collection and group tracks by album name.
 
-This walks names only. It does not open audio headers, and it does not
-change any files. The usual layout is Artist / Album / track.mp3.
+Album and artist names come from tags when those tags are present.
+Folder names are the fallback, because not every file is arranged as
+Artist / Album / track. The usual album name is ``YYYY - Album Title``.
+This tool only reads files. It does not retag or move anything.
 """
 
 from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
-from collections import Counter, defaultdict
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from mp3_compare.sheet import DEFAULT_XLSX, write_xlsx
+from mp3_compare.tags import artist_and_album
 
 # Artist / Album / track.mp3 is three parts under the archive root.
 EXPECTED_AUDIO_DEPTH = 3
 SAMPLE_LIMIT = 20
+UNKNOWN_ARTIST = "Unknown Artist"
+UNKNOWN_ALBUM = "Unknown Album"
+
+# "2004 - Get Up", including en dash and em dash.
+_YEAR_ALBUM = re.compile(r"^(\d{4})\s*[-–—]\s+(.+)$")
 
 
 @dataclass
-class ArtistSummary:
-    albums: set[str] = field(default_factory=set)
-    audio_files: int = 0
+class TrackInfo:
+    path: Path
+    filename: str
+    artist: str
+    album: str
+    album_source: str
+    artist_source: str
+    folder_artist: str
+    folder_album: str
+
+
+@dataclass
+class AlbumGroup:
+    name: str
+    year: str | None
+    title: str
+    tracks: list[TrackInfo] = field(default_factory=list)
+
+    @property
+    def artists(self) -> list[str]:
+        names = sorted({track.artist for track in self.tracks}, key=str.casefold)
+        return names
+
+    @property
+    def follows_year_name(self) -> bool:
+        return self.year is not None
 
 
 @dataclass
 class StructureReport:
     root: Path
     top_level_folders: list[str]
-    artist_summaries: dict[str, ArtistSummary]
+    albums: list[AlbumGroup]
     audio_files: int
     mp3_files: int
     m4a_files: int
@@ -39,6 +73,10 @@ class StructureReport:
     unexpected_audio: list[Path]
     unreadable: list[tuple[Path, str]]
     max_depth: int
+    tagged_albums: int
+    folder_albums: int
+    year_named_albums: int
+    other_named_albums: int
 
 
 def is_audio_filename(name: str) -> bool:
@@ -54,14 +92,27 @@ def is_audio_filename(name: str) -> bool:
     return folded.endswith(".mp3") or folded.endswith(".m4a")
 
 
+def parse_year_album(name: str) -> tuple[str | None, str]:
+    """Split ``YYYY - Album Title`` into year and title.
+
+    Names that do not use that pattern keep the original text and
+    have no year.
+    """
+
+    match = _YEAR_ALBUM.match(name.strip())
+    if not match:
+        return None, name.strip()
+    return match.group(1), match.group(2).strip()
+
+
 def analyze_archive(root: Path) -> StructureReport:
-    """Walk ``root`` and summarise how the archive is organised."""
+    """Walk ``root``, read album names, and group tracks by album."""
 
     top_level_folders: list[str] = []
-    artist_summaries: dict[str, ArtistSummary] = defaultdict(ArtistSummary)
     layout_counts: Counter[str] = Counter()
     unexpected_audio: list[Path] = []
     unreadable: list[tuple[Path, str]] = []
+    tracks: list[TrackInfo] = []
     audio_files = 0
     mp3_files = 0
     m4a_files = 0
@@ -69,6 +120,8 @@ def analyze_archive(root: Path) -> StructureReport:
     sidecar_files = 0
     empty_folders = 0
     max_depth = 0
+    tagged_albums = 0
+    folder_albums = 0
 
     def onerror(err: OSError) -> None:
         unreadable.append((Path(err.filename or root), err.strerror or str(err)))
@@ -113,14 +166,19 @@ def analyze_archive(root: Path) -> StructureReport:
             if layout != "Artist/Album/track":
                 unexpected_audio.append(path)
 
-            artist = parts[0] if len(parts) >= 2 else "(archive root)"
-            summary = artist_summaries[artist]
-            summary.audio_files += 1
-            if len(parts) >= 3:
-                summary.albums.add(parts[1])
+            track = _read_track(path, parts)
+            tracks.append(track)
+            if track.album_source == "tag":
+                tagged_albums += 1
+            else:
+                folder_albums += 1
+
+    albums = _group_by_album(tracks)
+    year_named_albums = sum(1 for album in albums if album.follows_year_name)
+    other_named_albums = len(albums) - year_named_albums
 
     print(
-        f"archive: finished, {audio_files} audio files",
+        f"archive: finished, {audio_files} audio files, {len(albums)} albums",
         file=sys.stderr,
         flush=True,
     )
@@ -128,7 +186,7 @@ def analyze_archive(root: Path) -> StructureReport:
     return StructureReport(
         root=root,
         top_level_folders=top_level_folders,
-        artist_summaries=dict(artist_summaries),
+        albums=albums,
         audio_files=audio_files,
         mp3_files=mp3_files,
         m4a_files=m4a_files,
@@ -139,11 +197,15 @@ def analyze_archive(root: Path) -> StructureReport:
         unexpected_audio=unexpected_audio,
         unreadable=unreadable,
         max_depth=max_depth,
+        tagged_albums=tagged_albums,
+        folder_albums=folder_albums,
+        year_named_albums=year_named_albums,
+        other_named_albums=other_named_albums,
     )
 
 
 def render_structure_report(report: StructureReport) -> str:
-    """Turn a structure report into a terminal listing."""
+    """Turn a structure report into a terminal listing grouped by album."""
 
     lines = [
         f"Archive structure: {report.root}",
@@ -156,6 +218,11 @@ def render_structure_report(report: StructureReport) -> str:
         f"AppleDouble files: {report.sidecar_files}",
         f"Empty folders:     {report.empty_folders}",
         f"Deepest folder:    {report.max_depth} level(s) under the archive root",
+        f"Albums:            {len(report.albums)}",
+        f"  YYYY - Album:    {report.year_named_albums}",
+        f"  other names:     {report.other_named_albums}",
+        f"Album name from tag:    {report.tagged_albums} file(s)",
+        f"Album name from folder: {report.folder_albums} file(s)",
         "",
         "Layout of audio files:",
     ]
@@ -166,17 +233,19 @@ def render_structure_report(report: StructureReport) -> str:
         for layout, count in _sorted_layouts(report.layout_counts):
             lines.append(f"  {layout}: {count}")
 
-    lines.extend(["", "Artists (top-level folders with audio):"])
-    artist_rows = _artist_rows(report)
-    if not artist_rows:
+    lines.extend(["", "Albums:"])
+    if not report.albums:
         lines.append("  (none)")
     else:
-        shown = artist_rows[:SAMPLE_LIMIT]
-        for artist, albums, tracks in shown:
-            lines.append(f"  {artist} — {albums} album(s), {tracks} track(s)")
-        extra = len(artist_rows) - len(shown)
-        if extra > 0:
-            lines.append(f"  ... and {extra} more")
+        for album in report.albums:
+            artists = ", ".join(album.artists) if album.artists else UNKNOWN_ARTIST
+            year_label = album.year if album.year else "no year"
+            lines.append(f"  {album.name}")
+            lines.append(f"    year:    {year_label}")
+            lines.append(f"    tracks:  {len(album.tracks)}")
+            lines.append(f"    artists: {artists}")
+            for track in album.tracks:
+                lines.append(f"      {track.filename}")
 
     lines.extend(["", "Audio files outside Artist/Album/track:"])
     if not report.unexpected_audio:
@@ -205,13 +274,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="mp3_compare",
         description=(
-            "Analyse the folder structure of an archived MP3 library. "
-            "Reads names only. Does not open audio files or change anything."
+            "Analyse an archived MP3 library and group tracks by album name. "
+            "Reads tags and folder names. Does not change any files."
         ),
     )
     parser.add_argument(
         "archive",
         help="archive library folder (read only)",
+    )
+    parser.add_argument(
+        "--xlsx",
+        default=str(DEFAULT_XLSX),
+        help="spreadsheet to write (default: documents/archive-albums.xlsx)",
     )
     return parser.parse_args(argv)
 
@@ -239,8 +313,78 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     report = analyze_archive(archive)
+    xlsx_path = Path(args.xlsx).expanduser()
+    if not xlsx_path.is_absolute():
+        xlsx_path = Path.cwd() / xlsx_path
+    try:
+        write_xlsx(xlsx_path, report)
+    except OSError as exc:
+        print(f"error: could not write {xlsx_path}: {exc}", file=sys.stderr)
+        return 2
+    print(f"archive: wrote {xlsx_path}", file=sys.stderr, flush=True)
     sys.stdout.write(render_structure_report(report))
     return 0
+
+
+def _read_track(path: Path, parts: tuple[str, ...]) -> TrackInfo:
+    folder_artist = parts[0] if len(parts) >= 2 else ""
+    folder_album = parts[-2] if len(parts) >= 2 else ""
+    tag_artist, tag_album = artist_and_album(path)
+
+    if tag_album:
+        album = tag_album
+        album_source = "tag"
+    elif folder_album:
+        album = folder_album
+        album_source = "folder"
+    else:
+        album = UNKNOWN_ALBUM
+        album_source = "missing"
+
+    if tag_artist:
+        artist = tag_artist
+        artist_source = "tag"
+    elif folder_artist:
+        artist = folder_artist
+        artist_source = "folder"
+    else:
+        artist = UNKNOWN_ARTIST
+        artist_source = "missing"
+
+    return TrackInfo(
+        path=path,
+        filename=path.name,
+        artist=artist,
+        album=album,
+        album_source=album_source,
+        artist_source=artist_source,
+        folder_artist=folder_artist,
+        folder_album=folder_album,
+    )
+
+
+def _group_by_album(tracks: list[TrackInfo]) -> list[AlbumGroup]:
+    grouped: dict[str, AlbumGroup] = {}
+    for track in tracks:
+        key = track.album.casefold()
+        album = grouped.get(key)
+        if album is None:
+            year, title = parse_year_album(track.album)
+            album = AlbumGroup(name=track.album, year=year, title=title)
+            grouped[key] = album
+        album.tracks.append(track)
+
+    albums = list(grouped.values())
+    for album in albums:
+        album.tracks.sort(key=lambda track: track.filename.casefold())
+    albums.sort(key=_album_sort_key)
+    return albums
+
+
+def _album_sort_key(album: AlbumGroup) -> tuple[int, str, str]:
+    if album.year:
+        return (0, album.year, album.title.casefold())
+    return (1, "", album.name.casefold())
 
 
 def _layout_name(parts: tuple[str, ...]) -> str:
@@ -267,15 +411,6 @@ def _sorted_layouts(counts: Counter[str]) -> list[tuple[str, int]]:
         key=lambda item: item[0].casefold(),
     )
     return rows + extras
-
-
-def _artist_rows(report: StructureReport) -> list[tuple[str, int, int]]:
-    rows = [
-        (artist, len(summary.albums), summary.audio_files)
-        for artist, summary in report.artist_summaries.items()
-    ]
-    rows.sort(key=lambda item: item[0].casefold())
-    return rows
 
 
 if __name__ == "__main__":
