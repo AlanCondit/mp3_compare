@@ -6,7 +6,15 @@
       "type": "debugpy",
       "request": "launch",
       "module": "mp3_compare",
-      "args": ["/Volumes/HD/Music"],
+      "args": ["/Volumes/HD2/Archive/Music 06 2023/Music/Media.localized/Music"],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Compare libraries level 1",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/compare_libraries_level1.py",
       "console": "integratedTerminal",
       "cwd": "${workspaceFolder}"
     }

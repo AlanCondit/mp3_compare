@@ -24,21 +24,45 @@ pip install -r requirements.txt
 
 ## Analyse the archive structure
 
-Plug in the archive disk. On a Mac the archive folder is `/Volumes/HD/Music`.
+Plug in the archive disk. On this Mac the archive folder is:
+
+`/Volumes/HD2/Archive/Music 06 2023/Music/Media.localized/Music`
 
 ```bash
-cd /path/to/mp3_compare
+cd ~/vs_code_repos/mp3_compare
 source .venv/bin/activate
-python -m mp3_compare "/Volumes/HD/Music"
+python -m mp3_compare "/Volumes/HD2/Archive/Music 06 2023/Music/Media.localized/Music"
 ```
 
-This reads folder and file names only. It does not open MP3 headers, and it does not look at the live library yet.
+This groups the archive by album name. Album and artist names come from the file tags when those tags are present. If a tag is missing, the folder name is used. The report also counts the folder layout, because not every album is stored as `Artist / Album / track`.
 
-The usual layout is `Artist / Album / track.mp3`. The report counts that layout, and it lists audio files that sit somewhere else: loose files in the archive root, tracks directly under an artist folder, or extra nested folders such as `CD1`.
+The usual album name is `YYYY - Album Title`, for example `2004 - Get Up`. Guest tracks that were retagged to one artist, such as Eminem, stay in that album group. Albums that do not use the year prefix are still listed.
+
+The same run writes `documents/archive-albums.xlsx` in the project folder. That workbook has Summary, Albums, and Tracks sheets. After the file is written you can commit and push it if you want it stored in Git.
+
+Install the tag reader and spreadsheet writer after pulling this version:
+
+```bash
+pip install -r requirements.txt
+```
 
 In VS Code you can also press Run on the **Analyse archive structure** launch configuration.
 
-If Terminal says the archive folder does not exist, run `ls /Volumes` and use the name Finder shows for that drive, still ending in `/Music`.
+If Terminal says the archive folder does not exist, run `ls /Volumes` and then `ls "/Volumes/HD2/Archive"`. Use the folder names Finder shows, including the spaces in `Music 06 2023`.
+
+## Compare albums with the live library
+
+The live library on this Mac is:
+
+`/Users/AC/Music/Music/Media.localized/Music`
+
+```bash
+cd ~/vs_code_repos/mp3_compare
+source .venv/bin/activate
+python compare_libraries_level1.py
+```
+
+That compares albums in the archive with albums in the live library. It strips a leading `YYYY -` from album names, and it allows slight spelling differences. Each row has an `investigate` flag: `TRUE` when an album is missing from one library, the song counts differ, the spelling is only a close match, or the years differ. The workbook is written to `documents/compare-libraries-level1.xlsx`.
 
 ## Tests
 
