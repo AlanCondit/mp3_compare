@@ -38,7 +38,9 @@ This groups the archive by album name. Album and artist names come from the file
 
 The usual album name is `YYYY - Album Title`, for example `2004 - Get Up`. Guest tracks that were retagged to one artist, such as Eminem, stay in that album group. Albums that do not use the year prefix are still listed.
 
-Install the tag reader after pulling this version:
+The same run writes `documents/archive-albums.xlsx` in the project folder. That workbook has Summary, Albums, and Tracks sheets. After the file is written you can commit and push it if you want it stored in Git.
+
+Install the tag reader and spreadsheet writer after pulling this version:
 
 ```bash
 pip install -r requirements.txt

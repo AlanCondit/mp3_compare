@@ -16,6 +16,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from mp3_compare.sheet import DEFAULT_XLSX, write_xlsx
 from mp3_compare.tags import artist_and_album
 
 # Artist / Album / track.mp3 is three parts under the archive root.
@@ -281,6 +282,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "archive",
         help="archive library folder (read only)",
     )
+    parser.add_argument(
+        "--xlsx",
+        default=str(DEFAULT_XLSX),
+        help="spreadsheet to write (default: documents/archive-albums.xlsx)",
+    )
     return parser.parse_args(argv)
 
 
@@ -307,6 +313,15 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     report = analyze_archive(archive)
+    xlsx_path = Path(args.xlsx).expanduser()
+    if not xlsx_path.is_absolute():
+        xlsx_path = Path.cwd() / xlsx_path
+    try:
+        write_xlsx(xlsx_path, report)
+    except OSError as exc:
+        print(f"error: could not write {xlsx_path}: {exc}", file=sys.stderr)
+        return 2
+    print(f"archive: wrote {xlsx_path}", file=sys.stderr, flush=True)
     sys.stdout.write(render_structure_report(report))
     return 0
 

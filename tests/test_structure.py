@@ -6,6 +6,8 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from openpyxl import load_workbook
+
 from mp3_compare.structure import (
     analyze_archive,
     is_audio_filename,
@@ -146,6 +148,27 @@ class AnalyzeArchiveTests(unittest.TestCase):
     def test_missing_folder_exits_2(self) -> None:
         missing = Path("/no/such/archive-folder-for-mp3-compare")
         self.assertEqual(main([str(missing)]), 2)
+
+    def test_writes_album_workbook_under_documents(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp) / "archive"
+            write_tagged_mp3(
+                root / "Eminem" / "2002 - The Eminem Show" / "01 Without Me.mp3",
+                artist="Eminem",
+                album="2002 - The Eminem Show",
+            )
+            xlsx_path = Path(tmp) / "documents" / "archive-albums.xlsx"
+            self.assertEqual(main([str(root), "--xlsx", str(xlsx_path)]), 0)
+            book = load_workbook(xlsx_path)
+
+        self.assertEqual(book.sheetnames, ["Summary", "Albums", "Tracks"])
+        albums = list(book["Albums"].iter_rows(values_only=True))
+        tracks = list(book["Tracks"].iter_rows(values_only=True))
+        self.assertEqual(albums[0][0], "Album")
+        self.assertEqual(albums[1][0], "2002 - The Eminem Show")
+        self.assertEqual(albums[1][1], "2002")
+        self.assertEqual(albums[1][4], "Eminem")
+        self.assertEqual(tracks[1][3], "01 Without Me.mp3")
 
 
 if __name__ == "__main__":
